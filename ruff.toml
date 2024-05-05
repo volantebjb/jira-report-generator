@@ -1,0 +1,8 @@
+line-length = 100
+
+[lint]
+# ANN: every function must have type hints. mypy strict also asks; ruff shows it first.
+extend-select = ["ANN"]
+# ANN101 and ANN102 ask for hints on `self` and `cls`, which need none.
+# ANN401 bans `Any` in hints. An explicit `Any` is allowed.
+ignore = ["ANN101", "ANN102", "ANN401"]
