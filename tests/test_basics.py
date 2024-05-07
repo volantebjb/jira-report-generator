@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
+from jira_report import periods
 from jira_report.config import ConfigError, Settings
+from jira_report.periods import Period, PeriodKind
 
 GOOD_ENV = {
     "JIRA_BASE_URL": "https://example.atlassian.net/",
@@ -56,3 +60,50 @@ def test_settings_needs_https() -> None:
 def test_settings_bad_week_start() -> None:
     with pytest.raises(ConfigError, match="WEEK_START"):
         Settings.from_env(GOOD_ENV | {"JIRA_REPORT_WEEK_START": "funday"})
+
+
+def test_week_monday_start() -> None:
+    p = periods.week(date(2015, 12, 16))
+    assert (p.start, p.end, p.label) == (date(2015, 12, 14), date(2015, 12, 20), "2015-W51")
+
+
+def test_week_saturday_start() -> None:
+    p = periods.week(date(2015, 12, 16), week_start=5)
+    assert (p.start, p.end) == (date(2015, 12, 12), date(2015, 12, 18))
+
+
+def test_month_and_day() -> None:
+    m = periods.month(date(2015, 12, 16))
+    assert (m.start, m.end, m.label, m.text) == (
+        date(2015, 12, 1),
+        date(2015, 12, 31),
+        "2015-12",
+        "2015-12-01 to 2015-12-31",
+    )
+    d = periods.day(date(2015, 2, 3))
+    assert (d.label, d.text) == ("2015-02-03", "2015-02-03")
+
+
+def test_range_label_and_bad_order() -> None:
+    r = periods.date_range(date(2015, 1, 1), date(2015, 1, 10))
+    assert r.label == "2015-01-01_2015-01-10"
+    with pytest.raises(ValueError, match="before start"):
+        Period(PeriodKind.RANGE, date(2015, 1, 2), date(2015, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("period", "expected"),
+    [
+        (periods.day(date(2015, 3, 1)), (date(2015, 2, 28), date(2015, 2, 28))),
+        (periods.week(date(2015, 1, 1)), (date(2014, 12, 22), date(2014, 12, 28))),
+        (periods.month(date(2015, 1, 15)), (date(2014, 12, 1), date(2014, 12, 31))),
+        (
+            periods.date_range(date(2015, 1, 11), date(2015, 1, 20)),
+            (date(2015, 1, 1), date(2015, 1, 10)),
+        ),
+    ],
+)
+def test_previous(period: Period, expected: tuple[date, date]) -> None:
+    prev = periods.previous(period)
+    assert (prev.start, prev.end) == expected
+    assert prev.kind == period.kind
