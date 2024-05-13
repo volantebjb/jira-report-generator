@@ -1,0 +1,37 @@
+pre-commit:
+  parallel: true
+  commands:
+    secrets:
+      # gitleaks is optional on a laptop
+      run: if command -v gitleaks >/dev/null; then gitleaks protect --staged --redact --no-banner; else echo "gitleaks not installed, secret scan skipped"; fi
+    # Relative PATH entries: on Windows $PWD holds a drive colon, which splits PATH
+    ruff:
+      glob: "*.py"
+      run: PATH=".venv/bin:.venv/Scripts:$PATH" ruff check {staged_files}
+    ruff-format:
+      glob: "*.py"
+      run: PATH=".venv/bin:.venv/Scripts:$PATH" ruff format --check {staged_files}
+    # mypy and pytest check the whole repo: a break can come from a file that was not staged
+    mypy:
+      glob: "*.py"
+      run: PATH=".venv/bin:.venv/Scripts:$PATH" mypy
+    pytest:
+      glob: "*.{py,json}"
+      run: PATH=".venv/bin:.venv/Scripts:$PATH" pytest -q --no-header -p no:cacheprovider
+
+pre-push:
+  commands:
+    # Docker is optional on a laptop
+    docker:
+      run: |
+        if docker info >/dev/null 2>&1; then
+          docker build -q -t jira-report:hook . && docker run --rm jira-report:hook --demo --format xlsx,csv,md
+        else
+          echo "Docker not running, image check skipped"
+        fi
+
+commit-msg:
+  commands:
+    message:
+      run: |
+        head -n 1 {1} | grep -qE '^(feat|fix|docs|test|chore|refactor|build)\([a-z]+\): .+' || { echo "Commit message must look like 'feat(cli): add something'"; exit 1; }
