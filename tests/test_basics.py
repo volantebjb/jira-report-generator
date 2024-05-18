@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from jira_report import periods
+from jira_report import jql, periods
 from jira_report.config import ConfigError, Settings
 from jira_report.periods import Period, PeriodKind
 
@@ -107,3 +107,34 @@ def test_previous(period: Period, expected: tuple[date, date]) -> None:
     prev = periods.previous(period)
     assert (prev.start, prev.end) == expected
     assert prev.kind == period.kind
+
+
+def test_jql_activity_window() -> None:
+    q = jql.build("OPS", periods.week(date(2015, 12, 16)))
+    assert q.startswith('project = "OPS" AND ((created >= "2015-12-14" AND created < "2015-12-21")')
+    assert 'OR (updated >= "2015-12-14" AND updated < "2015-12-21" AND resolution IS EMPTY))' in q
+    assert q.endswith(" ORDER BY key ASC")
+
+
+def test_jql_resolved_only_and_people() -> None:
+    q = jql.build(
+        "OPS",
+        periods.day(date(2015, 12, 16)),
+        assignees=["a@example.com", 'x" OR 1=1'],
+        reporters=["r@example.com"],
+        resolved_only=True,
+    )
+    assert '(resolved >= "2015-12-16" AND resolved < "2015-12-17")' in q
+    assert 'assignee in ("a@example.com", "x\\" OR 1=1")' in q
+    assert 'OR reporter in ("r@example.com"))' in q
+    assert "created" not in q
+
+
+@pytest.mark.parametrize("key", ["ops", "OPS-1", "1OPS", "OPS; DROP", ""])
+def test_jql_rejects_bad_project_key(key: str) -> None:
+    with pytest.raises(ValueError, match="project key"):
+        jql.check_project_key(key)
+
+
+def test_quote_escapes_backslash() -> None:
+    assert jql.quote("a\\b") == '"a\\\\b"'
