@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from jira_report import jql, periods
+from jira_report import adf, jql, periods
 from jira_report.config import ConfigError, Settings
 from jira_report.periods import Period, PeriodKind
 
@@ -138,3 +138,46 @@ def test_jql_rejects_bad_project_key(key: str) -> None:
 
 def test_quote_escapes_backslash() -> None:
     assert jql.quote("a\\b") == '"a\\\\b"'
+
+
+def test_adf_rich_document() -> None:
+    doc = {
+        "type": "doc",
+        "content": [
+            {"type": "heading", "content": [{"type": "text", "text": "Plan"}]},
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "Ping "},
+                    {"type": "mention", "attrs": {"text": "@Ana"}},
+                    {"type": "hardBreak"},
+                    {"type": "emoji", "attrs": {"shortName": ":ok:"}},
+                    {"type": "text", "text": " see "},
+                    {"type": "inlineCard", "attrs": {"url": "https://example.com"}},
+                    {"type": "status", "attrs": {"text": "DONE"}},
+                    {"type": "date", "attrs": {"timestamp": "1700000000000"}},
+                ],
+            },
+            {
+                "type": "table",
+                "content": [
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {"type": "tableHeader", "content": [{"type": "text", "text": "a"}]},
+                            {"type": "tableCell", "content": [{"type": "text", "text": "b"}]},
+                        ],
+                    }
+                ],
+            },
+            "not a node",
+        ],
+    }
+    assert adf.to_text(doc) == (
+        "Plan\nPing @Ana\n:ok: see https://example.com[DONE]1700000000000\na | b |"
+    )
+
+
+def test_adf_plain_and_empty() -> None:
+    assert adf.to_text(None) == ""
+    assert adf.to_text("  plain v2 text ") == "plain v2 text"
