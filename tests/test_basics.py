@@ -5,9 +5,13 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+
 from jira_report import adf, jql, periods
 from jira_report.config import ConfigError, Settings
+from jira_report.models import DONE, IN_PROGRESS, TODO, from_api, key_order, parse_date
 from jira_report.periods import Period, PeriodKind
+
+from .conftest import load
 
 GOOD_ENV = {
     "JIRA_BASE_URL": "https://example.atlassian.net/",
@@ -181,3 +185,88 @@ def test_adf_rich_document() -> None:
 def test_adf_plain_and_empty() -> None:
     assert adf.to_text(None) == ""
     assert adf.to_text("  plain v2 text ") == "plain v2 text"
+
+
+def test_from_api_full_issue() -> None:
+    raw = load("search_page1.json")["issues"][0]
+    issue = from_api(raw, "customfield_10016")
+    assert issue.key == "OPS-12"
+    assert (issue.type, issue.status, issue.status_category) == ("Story", "In Review", IN_PROGRESS)
+    assert (issue.assignee, issue.reporter, issue.priority) == ("Sam Lee", "Kim Park", "High")
+    assert issue.parent_key == "OPS-3"
+    assert issue.created == date(2015, 12, 8)
+    assert issue.due == date(2015, 12, 10)
+    assert issue.resolved is None
+    assert issue.labels == ("Major", "k8s")
+    assert issue.links == ("OPS-9", "OPS-14")
+    assert issue.story_points == 5.0
+    assert issue.last_comment == (
+        "[2015-12-11] Sam Lee: Canary is green. @Kim Park please review.\n"
+        "- staging done\n- prod on Monday"
+    )
+    assert not issue.is_epic and not issue.is_done
+
+
+def test_from_api_sparse_issue() -> None:
+    issue = from_api({"key": "X-1", "fields": {}})
+    assert (issue.summary, issue.type, issue.status_category) == ("", "Issue", TODO)
+    assert issue.assignee is None and issue.last_comment is None and issue.story_points is None
+
+
+def test_from_api_without_hierarchy_level() -> None:
+    epic = from_api({"key": "X-1", "fields": {"issuetype": {"name": "Epic"}}})
+    sub = from_api({"key": "X-2", "fields": {"issuetype": {"name": "Sub-task", "subtask": True}}})
+    assert epic.is_epic and sub.hierarchy_level == -1
+
+
+def test_from_api_done_and_odd_values() -> None:
+    raw = {
+        "key": "X-3",
+        "fields": {
+            "status": {"name": "Closed", "statusCategory": {"key": "done"}},
+            "customfield_1": True,
+            "assignee": {"emailAddress": "a@example.com"},
+            "comment": {"comments": [{"body": {"type": "doc", "content": []}}]},
+            "issuelinks": [{"type": {}}, "junk"],
+        },
+    }
+    issue = from_api(raw, "customfield_1")
+    assert issue.status_category == DONE and issue.is_done
+    assert issue.story_points is None
+    assert issue.assignee == "a@example.com"
+    assert issue.last_comment == "unknown: "
+    assert issue.links == ()
+
+
+def test_long_comment_is_cut() -> None:
+    body = {
+        "type": "doc",
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x" * 900}]}],
+    }
+    raw = {
+        "key": "X-4",
+        "fields": {"comment": {"comments": [{"author": {"displayName": "A"}, "body": body}]}},
+    }
+    text = from_api(raw).last_comment
+    assert text is not None and len(text) == len("A: ") + 500 and text.endswith("…")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2015-12-10", date(2015, 12, 10)),
+        ("2015-12-10T23:30:00.000+0800", date(2015, 12, 10)),
+        ("2015-12-10T01:00:00.000-0500", date(2015, 12, 10)),
+        ("garbage", None),
+        ("", None),
+        (None, None),
+        (5, None),
+    ],
+)
+def test_parse_date(value: object, expected: date | None) -> None:
+    assert parse_date(value) == expected
+
+
+def test_key_order() -> None:
+    keys = ["OPS-10", "OPS-9", "ABC-2", "weird"]
+    assert sorted(keys, key=key_order) == ["ABC-2", "OPS-9", "OPS-10", "weird"]
