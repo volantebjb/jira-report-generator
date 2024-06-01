@@ -1,0 +1,84 @@
+"""A small Jira Cloud REST API v3 client: issue search."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator, Sequence
+from typing import Any
+
+import httpx
+
+from jira_report.config import Settings
+
+log = logging.getLogger(__name__)
+
+PAGE_SIZE = 100
+
+
+class JiraError(Exception):
+    """Jira answered with an error, or could not be reached."""
+
+
+class JiraClient:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._http = httpx.Client(
+            base_url=f"{settings.base_url}/rest/api/3",
+            auth=(settings.email, settings.api_token),
+            headers={"Accept": "application/json"},
+            timeout=30.0,
+            transport=transport,
+        )
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> JiraClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        try:
+            response = self._http.request(method, path, **kwargs)
+        except httpx.TransportError as exc:
+            raise JiraError(f"cannot reach Jira: {exc}") from exc
+        if response.is_error:
+            raise JiraError(_error_text(response))
+        return response.json()
+
+    def search(self, query: str, fields: Sequence[str]) -> Iterator[dict[str, Any]]:
+        """All issues that match `query`. Uses POST /search/jql and its nextPageToken paging."""
+        token: str | None = None
+        page = 0
+        while True:
+            page += 1
+            body: dict[str, Any] = {"jql": query, "fields": list(fields), "maxResults": PAGE_SIZE}
+            if token:
+                body["nextPageToken"] = token
+            data = self._request("POST", "/search/jql", json=body)
+            issues = data.get("issues") or []
+            log.info("page %d: %d issues", page, len(issues))
+            yield from issues
+            token = data.get("nextPageToken")
+            if data.get("isLast", True) or not token or not issues:
+                return
+
+
+def _error_text(response: httpx.Response) -> str:
+    text = f"Jira returned HTTP {response.status_code}"
+    if response.status_code == 401:
+        return text + ": check JIRA_EMAIL and JIRA_API_TOKEN"
+    if response.status_code == 410:
+        return text + ": this API is gone on this site"
+    try:
+        data = response.json()
+    except ValueError:
+        return text
+    messages = list(data.get("errorMessages") or []) + list((data.get("errors") or {}).values())
+    return f"{text}: {'; '.join(str(m) for m in messages)}" if messages else text

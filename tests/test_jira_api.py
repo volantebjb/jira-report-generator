@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import base64
+from collections.abc import Callable
+
+import httpx
+import pytest
+from jira_report.config import Settings
+from jira_report.jira_api import JiraClient, JiraError
+
+from .conftest import FakeJira, load
+
+
+def client(fake: FakeJira, settings: Settings, sleep: Callable[[float], None]) -> JiraClient:
+    return JiraClient(settings, transport=fake.transport)
+
+
+def test_search_follows_next_page_token(
+    fake_jira: FakeJira, settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    with client(fake_jira, settings, record_sleep) as c:
+        keys = [raw["key"] for raw in c.search("project = OPS", ["summary"])]
+    assert keys == ["OPS-12", "OPS-13", "OPS-20"]
+    assert [b.get("nextPageToken") for b in fake_jira.bodies] == [None, "token-page-2"]
+    assert fake_jira.bodies[0]["fields"] == ["summary"]
+    assert fake_jira.bodies[0]["maxResults"] == 100
+
+
+def test_search_sends_basic_auth_to_v3(
+    fake_jira: FakeJira, settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    with client(fake_jira, settings, record_sleep) as c:
+        list(c.search("project = OPS", ["summary"]))
+    request = fake_jira.requests[0]
+    assert str(request.url) == "https://example.atlassian.net/rest/api/3/search/jql"
+    assert request.method == "POST"
+    token = base64.b64encode(b"bot@example.com:test-token").decode()
+    assert request.headers["Authorization"] == f"Basic {token}"
+
+
+def test_search_stops_on_empty_page(
+    settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    fake = FakeJira(queued=[httpx.Response(200, json={"issues": [], "nextPageToken": "x"})])
+    with client(fake, settings, record_sleep) as c:
+        assert list(c.search("project = OPS", ["summary"])) == []
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (httpx.Response(401, text="Unauthorized"), "check JIRA_EMAIL and JIRA_API_TOKEN"),
+        (httpx.Response(410), "this API is gone"),
+        (httpx.Response(400, json=load("error_400.json")), "reserved JQL character"),
+        (httpx.Response(400, json={"errors": {"jql": "bad field"}}), "bad field"),
+        (httpx.Response(500, text="<html>oops</html>"), r"^Jira returned HTTP 500$"),
+        (httpx.Response(404, json={}), r"^Jira returned HTTP 404$"),
+    ],
+)
+def test_error_messages(
+    settings: Settings,
+    record_sleep: Callable[[float], None],
+    response: httpx.Response,
+    message: str,
+) -> None:
+    fake = FakeJira(queued=[response])
+    with client(fake, settings, record_sleep) as c, pytest.raises(JiraError, match=message):
+        list(c.search("project = OPS", ["summary"]))

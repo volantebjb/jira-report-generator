@@ -1,0 +1,25 @@
+{
+  "issues": [
+    {
+      "id": "10030",
+      "key": "OPS-20",
+      "fields": {
+        "summary": "Fix flaky backup job",
+        "issuetype": {"name": "Bug", "subtask": false, "hierarchyLevel": 0},
+        "status": {"name": "To Do", "statusCategory": {"key": "new"}},
+        "priority": {"name": "Medium"},
+        "assignee": {"displayName": "Sam Lee"},
+        "reporter": {"displayName": "Sam Lee"},
+        "created": "2015-12-10T08:00:00.000+0800",
+        "updated": "2015-12-10T08:00:00.000+0800",
+        "duedate": null,
+        "resolutiondate": null,
+        "labels": [],
+        "issuelinks": [],
+        "comment": {"comments": []},
+        "customfield_10016": null
+      }
+    }
+  ],
+  "isLast": true
+}
