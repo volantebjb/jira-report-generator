@@ -67,3 +67,18 @@ def test_error_messages(
     fake = FakeJira(queued=[response])
     with client(fake, settings, record_sleep) as c, pytest.raises(JiraError, match=message):
         list(c.search("project = OPS", ["summary"]))
+
+
+def test_story_points_field_by_name(
+    fake_jira: FakeJira, settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    with client(fake_jira, settings, record_sleep) as c:
+        assert c.story_points_field() == "customfield_10016"
+
+
+def test_story_points_field_missing(
+    settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    fake = FakeJira(queued=[httpx.Response(200, json=[{"id": "summary", "name": "Summary"}])])
+    with client(fake, settings, record_sleep) as c:
+        assert c.story_points_field() is None

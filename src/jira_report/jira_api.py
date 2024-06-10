@@ -1,4 +1,4 @@
-"""A small Jira Cloud REST API v3 client: issue search."""
+"""A small Jira Cloud REST API v3 client: issue search, field list."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from jira_report.config import Settings
 log = logging.getLogger(__name__)
 
 PAGE_SIZE = 100
+STORY_POINT_NAMES = ("story points", "story point estimate")
 
 
 class JiraError(Exception):
@@ -68,6 +69,15 @@ class JiraClient:
             token = data.get("nextPageToken")
             if data.get("isLast", True) or not token or not issues:
                 return
+
+    def story_points_field(self) -> str | None:
+        """The id of the story points field of this site, found by its name."""
+        fields = self._request("GET", "/field")
+        by_name = {str(f.get("name", "")).strip().lower(): f.get("id") for f in fields}
+        for name in STORY_POINT_NAMES:
+            if by_name.get(name):
+                return str(by_name[name])
+        return None
 
 
 def _error_text(response: httpx.Response) -> str:
