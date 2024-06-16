@@ -1,4 +1,4 @@
-"""A small Jira Cloud REST API v3 client: issue search, field list."""
+"""A small Jira Cloud REST API v3 client: issue search, field list and project name."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from jira_report import jql
 from jira_report.config import Settings
 
 log = logging.getLogger(__name__)
@@ -78,6 +79,10 @@ class JiraClient:
             if by_name.get(name):
                 return str(by_name[name])
         return None
+
+    def project_name(self, key: str) -> str:
+        data = self._request("GET", f"/project/{jql.check_project_key(key)}")
+        return str(data.get("name") or key)
 
 
 def _error_text(response: httpx.Response) -> str:

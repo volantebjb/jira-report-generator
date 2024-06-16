@@ -82,3 +82,11 @@ def test_story_points_field_missing(
     fake = FakeJira(queued=[httpx.Response(200, json=[{"id": "summary", "name": "Summary"}])])
     with client(fake, settings, record_sleep) as c:
         assert c.story_points_field() is None
+
+
+def test_project_name(
+    fake_jira: FakeJira, settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    with client(fake_jira, settings, record_sleep) as c:
+        assert c.project_name("OPS") == "Platform Operations"
+    assert fake_jira.requests[0].url.path == "/rest/api/3/project/OPS"
