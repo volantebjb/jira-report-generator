@@ -12,7 +12,7 @@ from .conftest import FakeJira, load
 
 
 def client(fake: FakeJira, settings: Settings, sleep: Callable[[float], None]) -> JiraClient:
-    return JiraClient(settings, transport=fake.transport)
+    return JiraClient(settings, transport=fake.transport, sleep=sleep)
 
 
 def test_search_follows_next_page_token(
@@ -45,6 +45,37 @@ def test_search_stops_on_empty_page(
     with client(fake, settings, record_sleep) as c:
         assert list(c.search("project = OPS", ["summary"])) == []
     assert len(fake.requests) == 1
+
+
+def test_retries_after_429_with_retry_after(
+    settings: Settings, sleeps: list[float], record_sleep: Callable[[float], None]
+) -> None:
+    fake = FakeJira(queued=[httpx.Response(429, headers={"Retry-After": "7"})])
+    with client(fake, settings, record_sleep) as c:
+        assert c.story_points_field() == "customfield_10016"
+    assert len(fake.requests) == 2
+    assert sleeps and 7 <= sleeps[0] <= 60
+
+
+def test_retries_network_errors_then_gives_up(
+    settings: Settings, sleeps: list[float], record_sleep: Callable[[float], None]
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    c = JiraClient(settings, transport=httpx.MockTransport(broken), sleep=record_sleep)
+    with pytest.raises(JiraError, match="cannot reach Jira"):
+        c.project_name("OPS")
+    assert len(sleeps) == 4
+
+
+def test_gives_up_after_many_503(
+    settings: Settings, sleeps: list[float], record_sleep: Callable[[float], None]
+) -> None:
+    fake = FakeJira(queued=[httpx.Response(503) for _ in range(5)])
+    with client(fake, settings, record_sleep) as c, pytest.raises(JiraError, match="HTTP 503"):
+        c.project_name("OPS")
+    assert len(sleeps) == 4
 
 
 @pytest.mark.parametrize(

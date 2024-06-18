@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
+import random
+import time
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import httpx
@@ -14,7 +16,10 @@ from jira_report.config import Settings
 log = logging.getLogger(__name__)
 
 PAGE_SIZE = 100
+MAX_ATTEMPTS = 5
+MAX_WAIT_SECONDS = 60.0
 STORY_POINT_NAMES = ("story points", "story point estimate")
+_RETRY_STATUS = {429, 502, 503, 504}
 
 
 class JiraError(Exception):
@@ -27,7 +32,9 @@ class JiraClient:
         settings: Settings,
         *,
         transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        self._sleep = sleep
         self._http = httpx.Client(
             base_url=f"{settings.base_url}/rest/api/3",
             auth=(settings.email, settings.api_token),
@@ -46,13 +53,29 @@ class JiraClient:
         self.close()
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
-        try:
-            response = self._http.request(method, path, **kwargs)
-        except httpx.TransportError as exc:
-            raise JiraError(f"cannot reach Jira: {exc}") from exc
-        if response.is_error:
-            raise JiraError(_error_text(response))
-        return response.json()
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                response = self._http.request(method, path, **kwargs)
+            except httpx.TransportError as exc:
+                if attempt == MAX_ATTEMPTS:
+                    raise JiraError(f"cannot reach Jira: {exc}") from exc
+                self._wait(attempt, None)
+                continue
+            if response.status_code in _RETRY_STATUS and attempt < MAX_ATTEMPTS:
+                self._wait(attempt, response.headers.get("Retry-After"))
+                continue
+            if response.is_error:
+                raise JiraError(_error_text(response))
+            return response.json()
+        raise JiraError("unreachable")  # pragma: no cover
+
+    def _wait(self, attempt: int, retry_after: str | None) -> None:
+        backoff = min(MAX_WAIT_SECONDS, 2.0**attempt) + random.uniform(0, 1)  # noqa: S311
+        if retry_after and retry_after.isdigit():
+            backoff = max(backoff, float(retry_after))
+        seconds = min(backoff, MAX_WAIT_SECONDS)
+        log.warning("Jira is busy, retry %d of %d in %.0f s", attempt, MAX_ATTEMPTS - 1, seconds)
+        self._sleep(seconds)
 
     def search(self, query: str, fields: Sequence[str]) -> Iterator[dict[str, Any]]:
         """All issues that match `query`. Uses POST /search/jql and its nextPageToken paging."""
