@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import base64
+import json
 from collections.abc import Callable
 
 import httpx
 import pytest
+
+from jira_report.collect import collect
 from jira_report.config import Settings
 from jira_report.jira_api import JiraClient, JiraError
+from jira_report.models import FIELDS
 
 from .conftest import FakeJira, load
 
@@ -121,3 +125,46 @@ def test_project_name(
     with client(fake_jira, settings, record_sleep) as c:
         assert c.project_name("OPS") == "Platform Operations"
     assert fake_jira.requests[0].url.path == "/rest/api/3/project/OPS"
+
+
+def test_search_keys_in_chunks(settings: Settings, record_sleep: Callable[[float], None]) -> None:
+    fake = FakeJira()
+    keys = [f"OPS-{n}" for n in range(1, 151)]
+    with client(fake, settings, record_sleep) as c:
+        c.search_keys(keys, ["summary"])
+    assert len(fake.bodies) == 2
+    assert fake.bodies[0]["jql"].count('"OPS-') == 100
+    assert fake.bodies[1]["jql"].count('"OPS-') == 50
+
+
+def test_collect_adds_missing_parents_as_context(
+    fake_jira: FakeJira, settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    with client(fake_jira, settings, record_sleep) as c:
+        issues = {i.key: i for i in collect(c, "project = OPS", "customfield_10016")}
+    assert sorted(issues) == ["OPS-12", "OPS-13", "OPS-20", "OPS-3"]
+    assert issues["OPS-3"].context and issues["OPS-3"].is_epic
+    assert not issues["OPS-12"].context
+    assert issues["OPS-12"].story_points == 5.0
+    parent_query = fake_jira.bodies[-1]
+    assert parent_query["jql"] == 'key in ("OPS-3") ORDER BY key ASC'
+    assert parent_query["fields"] == [*FIELDS, "customfield_10016"]
+
+
+def test_collect_stops_when_parent_cannot_be_read(
+    settings: Settings, record_sleep: Callable[[float], None]
+) -> None:
+    fake = FakeJira()
+    original = fake.handler
+
+    def no_parents(request: httpx.Request) -> httpx.Response:
+        if b"key in" in request.content:
+            fake.requests.append(request)
+            return httpx.Response(200, json={"issues": [], "isLast": True})
+        return original(request)
+
+    c = JiraClient(settings, transport=httpx.MockTransport(no_parents), sleep=record_sleep)
+    issues = collect(c, "project = OPS", None)
+    assert {i.key for i in issues} == {"OPS-12", "OPS-13", "OPS-20"}
+    assert all(i.story_points is None for i in issues)
+    assert json.loads(fake.requests[-1].content)["jql"].startswith("key in")

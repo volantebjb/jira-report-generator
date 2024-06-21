@@ -63,3 +63,7 @@ def build(
     if people:
         parts.append(f"({' OR '.join(people)})")
     return " AND ".join(parts) + " ORDER BY key ASC"
+
+
+def keys_query(keys: Sequence[str]) -> str:
+    return f"{_in_list('key', keys)} ORDER BY key ASC"

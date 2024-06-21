@@ -16,6 +16,7 @@ from jira_report.config import Settings
 log = logging.getLogger(__name__)
 
 PAGE_SIZE = 100
+KEYS_PER_QUERY = 100
 MAX_ATTEMPTS = 5
 MAX_WAIT_SECONDS = 60.0
 STORY_POINT_NAMES = ("story points", "story point estimate")
@@ -93,6 +94,12 @@ class JiraClient:
             token = data.get("nextPageToken")
             if data.get("isLast", True) or not token or not issues:
                 return
+
+    def search_keys(self, keys: Sequence[str], fields: Sequence[str]) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        for i in range(0, len(keys), KEYS_PER_QUERY):
+            found.extend(self.search(jql.keys_query(keys[i : i + KEYS_PER_QUERY]), fields))
+        return found
 
     def story_points_field(self) -> str | None:
         """The id of the story points field of this site, found by its name."""

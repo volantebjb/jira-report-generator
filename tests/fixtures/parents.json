@@ -1,0 +1,25 @@
+{
+  "issues": [
+    {
+      "id": "10010",
+      "key": "OPS-3",
+      "fields": {
+        "summary": "Platform upgrades",
+        "issuetype": {"name": "Epic", "subtask": false, "hierarchyLevel": 1},
+        "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
+        "priority": {"name": "Medium"},
+        "assignee": {"displayName": "Kim Park"},
+        "reporter": {"displayName": "Kim Park"},
+        "created": "2015-10-01T09:00:00.000+0800",
+        "updated": "2015-12-01T09:00:00.000+0800",
+        "duedate": null,
+        "resolutiondate": null,
+        "labels": [],
+        "issuelinks": [],
+        "comment": {"comments": []},
+        "customfield_10016": null
+      }
+    }
+  ],
+  "isLast": true
+}
