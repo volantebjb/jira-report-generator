@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import date
 
 from jira_report import periods
-from jira_report.models import Issue
-from jira_report.report import Row, build_rows
+from jira_report.models import DONE, IN_PROGRESS, TODO, Issue
+from jira_report.report import Row, build_rows, summarize
 
 WEEK = periods.week(date(2015, 12, 9))
 
@@ -58,3 +58,37 @@ def test_parent_loop_is_listed_once() -> None:
     major, minor = build_rows([issue("A-1", parent_key="A-2"), issue("A-2", parent_key="A-1")])
     assert major == []
     assert keys(minor) == [("A-1", 0), ("A-2", 1)]
+
+
+def test_summary_numbers() -> None:
+    issues = [
+        issue(
+            "A-1",
+            status_category=DONE,
+            assignee="Ann",
+            story_points=3.0,
+            due=date(2015, 12, 10),
+            resolved=date(2015, 12, 9),
+        ),
+        issue(
+            "A-2",
+            status_category=DONE,
+            assignee="Ann",
+            story_points=2.0,
+            due=date(2015, 12, 8),
+            resolved=date(2015, 12, 9),
+        ),
+        issue("A-3", status_category=IN_PROGRESS, assignee="Bo", due=date(2015, 12, 9)),
+        issue("A-4", status_category=TODO, due=date(2015, 12, 13)),
+        issue("A-5", status_category=TODO, due=date(2015, 12, 1)),
+        issue("A-6", status_category=DONE, assignee="Bo", story_points=8.0, context=True),
+    ]
+    s = summarize(issues, WEEK, today=date(2015, 12, 11))
+    assert s.by_status == {TODO: 2, IN_PROGRESS: 1, DONE: 2}
+    assert [(p.name, p.issues, p.done, p.done_points) for p in s.by_person] == [
+        ("Ann", 2, 2, 5.0),
+        ("Bo", 1, 0, 0.0),
+        ("Unassigned", 2, 0, 0.0),
+    ]
+    assert (s.done_with_due, s.done_on_time) == (2, 1)
+    assert [i.key for i in s.overdue_open] == ["A-5", "A-3"]
