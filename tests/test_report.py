@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 
 from jira_report import periods
+from jira_report.excel import COLUMNS, write_xlsx
 from jira_report.models import DONE, IN_PROGRESS, TODO, Issue
-from jira_report.report import Row, build_rows, summarize
+from jira_report.report import Report, Row, build_report, build_rows, summarize
+from openpyxl import load_workbook
 
 WEEK = periods.week(date(2015, 12, 9))
 
@@ -92,3 +95,69 @@ def test_summary_numbers() -> None:
     ]
     assert (s.done_with_due, s.done_on_time) == (2, 1)
     assert [i.key for i in s.overdue_open] == ["A-5", "A-3"]
+
+
+def sample_report() -> Report:
+    issues = [
+        issue(
+            "OPS-1",
+            type="Epic",
+            hierarchy_level=1,
+            status="In Progress",
+            status_category=IN_PROGRESS,
+            context=True,
+        ),
+        issue(
+            "OPS-2",
+            parent_key="OPS-1",
+            status="Done",
+            status_category=DONE,
+            assignee="Ann",
+            story_points=3.0,
+            created=date(2015, 12, 7),
+            due=date(2015, 12, 8),
+            resolved=date(2015, 12, 9),
+            labels=("k8s",),
+            links=("OPS-9",),
+            last_comment="[2015-12-09] Ann: shipped | done",
+            summary="Ship it\nnow",
+        ),
+        issue("OPS-3", parent_key="OPS-2", status="To Do", due=date(2015, 12, 1)),
+        issue("OPS-4", status="To Do"),
+    ]
+    return build_report(
+        "Platform Ops", WEEK, "https://example.atlassian.net", issues, today=date(2015, 12, 16)
+    )
+
+
+def test_excel_file(tmp_path: Path) -> None:
+    report = sample_report()
+    path = write_xlsx(report, tmp_path / "sub" / "r.xlsx")
+    wb = load_workbook(path)
+    assert wb.sheetnames == ["2015-W50"]
+    ws = wb["2015-W50"]
+    assert ws["B1"].value == "Platform Ops"
+    assert ws["B2"].value == "2015-12-07 to 2015-12-13"
+    assert ws["E2"].value == "0 of 1"
+    assert ws["F2"].value == 1
+    assert ws["A5"].value == "Major issues (3)"
+    assert [ws.cell(row=6, column=c).value for c in range(1, len(COLUMNS) + 1)] == [
+        name for name, _ in COLUMNS
+    ]
+    assert ws["A7"].value == "OPS-1" and ws["A7"].font.i
+    assert ws["A7"].hyperlink.target == "https://example.atlassian.net/browse/OPS-1"
+    assert ws["A8"].value == "OPS-2" and ws["C8"].alignment.indent == 2
+    assert ws["D8"].fill.start_color.rgb.endswith("C6EFCE")
+    assert ws["I8"].value == datetime(2015, 12, 7)
+    assert ws["M8"].value == "k8s" and ws["N8"].value == "OPS-9"
+    assert ws["A9"].value == "OPS-3" and ws["C9"].alignment.indent == 4
+    assert ws["A11"].value == "Minor issues (1)"
+    assert ws["A13"].value == "OPS-4"
+
+
+def test_excel_without_base_url_or_due_dates(tmp_path: Path) -> None:
+    report = build_report("T", WEEK, "", [issue("X-1")], today=date(2015, 12, 16))
+    ws = load_workbook(write_xlsx(report, tmp_path / "r.xlsx")).active
+    assert ws is not None
+    assert ws["E2"].value == "no due dates"
+    assert ws["A10"].value == "X-1" and ws["A10"].hyperlink is None
