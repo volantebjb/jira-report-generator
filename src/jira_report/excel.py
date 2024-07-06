@@ -1,4 +1,4 @@
-"""Write the report as a styled Excel workbook: one report sheet."""
+"""Write the report as a styled Excel workbook: one report sheet and one summary sheet."""
 
 from __future__ import annotations
 
@@ -197,11 +197,48 @@ def _report_sheet(ws: Worksheet, report: Report) -> None:
     ws.freeze_panes = "B5"
 
 
+def _summary_sheet(ws: Worksheet, report: Report) -> None:
+    s = report.summary
+    for col, width in enumerate((26, 10, 10, 14, 50), 1):
+        ws.column_dimensions[get_column_letter(col)].width = width
+
+    _header(ws, 1, 1, "Status")
+    _header(ws, 1, 2, "Issues")
+    for i, (status, count) in enumerate(s.by_status.items(), 2):
+        _badge(ws, i, 1, status, STATUS_COLORS.get(status, GOOD))
+        _value(ws, i, 2, count)
+
+    row = len(s.by_status) + 3
+    for col, name in enumerate(("Assignee", "Issues", "Done", "Done points"), 1):
+        _header(ws, row, col, name)
+    for person in s.by_person:
+        row += 1
+        for col, value in enumerate(
+            (person.name, person.issues, person.done, person.done_points), 1
+        ):
+            _value(ws, row, col, value)
+
+    row += 2
+    for col, name in enumerate(("Overdue open issue", "Due", "Status", "Assignee", "Summary"), 1):
+        _header(ws, row, col, name)
+    for issue in s.overdue_open:
+        row += 1
+        values = (issue.key, issue.due, issue.status, issue.assignee, issue.summary)
+        for col, value in enumerate(values, 1):
+            _value(ws, row, col, value)
+        if issue.due:
+            ws.cell(row=row, column=2).number_format = "yyyy-mm-dd"
+        url = report.browse_url(issue.key)
+        if url:
+            _link(ws, row, 1, url)
+
+
 def write_xlsx(report: Report, path: Path) -> Path:
     wb = Workbook()
     ws = wb.active
     assert ws is not None
     _report_sheet(ws, report)
+    _summary_sheet(wb.create_sheet("Summary"), report)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path

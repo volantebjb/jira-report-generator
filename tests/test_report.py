@@ -134,7 +134,7 @@ def test_excel_file(tmp_path: Path) -> None:
     report = sample_report()
     path = write_xlsx(report, tmp_path / "sub" / "r.xlsx")
     wb = load_workbook(path)
-    assert wb.sheetnames == ["2015-W50"]
+    assert wb.sheetnames == ["2015-W50", "Summary"]
     ws = wb["2015-W50"]
     assert ws["B1"].value == "Platform Ops"
     assert ws["B2"].value == "2015-12-07 to 2015-12-13"
@@ -153,6 +153,18 @@ def test_excel_file(tmp_path: Path) -> None:
     assert ws["A9"].value == "OPS-3" and ws["C9"].alignment.indent == 4
     assert ws["A11"].value == "Minor issues (1)"
     assert ws["A13"].value == "OPS-4"
+
+    summary = wb["Summary"]
+    assert [summary.cell(row=r, column=1).value for r in range(1, 5)] == [
+        "Status",
+        TODO,
+        IN_PROGRESS,
+        DONE,
+    ]
+    assert summary["A8"].value == "Unassigned"
+    assert summary["A7"].value == "Ann" and summary["D7"].value == 3
+    assert summary["A11"].value == "OPS-3"
+    assert summary["A11"].hyperlink.target.endswith("/browse/OPS-3")
 
 
 def test_excel_without_base_url_or_due_dates(tmp_path: Path) -> None:
