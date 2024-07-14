@@ -96,7 +96,7 @@ def test_run_with_jql_title_and_field_from_env(
             "--title",
             "My Team",
             "--format",
-            "xlsx",
+            "csv",
             "--start",
             "2015-12-01",
             "--end",
@@ -106,7 +106,7 @@ def test_run_with_jql_title_and_field_from_env(
         ]
     )
     paths = cli.run(args, settings, today=TODAY, client_factory=factory(fake_jira))
-    assert [p.name for p in paths] == ["My-Team_2015-12-01_2015-12-15.xlsx"]
+    assert [p.name for p in paths] == ["My-Team_2015-12-01_2015-12-15.csv"]
     assert fake_jira.bodies[0]["jql"] == "filter = 123"
     assert "customfield_9" in fake_jira.bodies[0]["fields"]
     assert all(r.url.path != "/rest/api/3/field" for r in fake_jira.requests)

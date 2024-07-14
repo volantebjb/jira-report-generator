@@ -1,7 +1,8 @@
-"""Tree order, the major and minor split, the summary, and the output files."""
+"""Tree order, the major and minor split, the summary, and the three output files."""
 
 from __future__ import annotations
 
+import csv
 from datetime import date, datetime
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from jira_report import periods
 from jira_report.excel import COLUMNS, write_xlsx
 from jira_report.models import DONE, IN_PROGRESS, TODO, Issue
 from jira_report.report import Report, Row, build_report, build_rows, summarize
+from jira_report.text import write_csv
 from openpyxl import load_workbook
 
 WEEK = periods.week(date(2015, 12, 9))
@@ -173,3 +175,18 @@ def test_excel_without_base_url_or_due_dates(tmp_path: Path) -> None:
     assert ws is not None
     assert ws["E2"].value == "no due dates"
     assert ws["A10"].value == "X-1" and ws["A10"].hyperlink is None
+
+
+def test_csv_file(tmp_path: Path) -> None:
+    path = write_csv(sample_report(), tmp_path / "r.csv")
+    text = path.read_text(encoding="utf-8-sig")
+    rows = list(csv.DictReader(text.splitlines()))
+    assert [(r["Section"], r["Key"], r["Depth"]) for r in rows] == [
+        ("Major", "OPS-1", "0"),
+        ("Major", "OPS-2", "1"),
+        ("Major", "OPS-3", "2"),
+        ("Minor", "OPS-4", "0"),
+    ]
+    assert rows[0]["Context Only"] == "yes"
+    assert rows[1]["Story Points"] == "3" and rows[1]["Parent"] == "OPS-1"
+    assert rows[1]["URL"] == "https://example.atlassian.net/browse/OPS-2"
