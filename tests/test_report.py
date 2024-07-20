@@ -6,12 +6,13 @@ import csv
 from datetime import date, datetime
 from pathlib import Path
 
+from openpyxl import load_workbook
+
 from jira_report import periods
 from jira_report.excel import COLUMNS, write_xlsx
 from jira_report.models import DONE, IN_PROGRESS, TODO, Issue
 from jira_report.report import Report, Row, build_report, build_rows, summarize
-from jira_report.text import write_csv
-from openpyxl import load_workbook
+from jira_report.text import to_markdown, write_csv, write_markdown
 
 WEEK = periods.week(date(2015, 12, 9))
 
@@ -190,3 +191,23 @@ def test_csv_file(tmp_path: Path) -> None:
     assert rows[0]["Context Only"] == "yes"
     assert rows[1]["Story Points"] == "3" and rows[1]["Parent"] == "OPS-1"
     assert rows[1]["URL"] == "https://example.atlassian.net/browse/OPS-2"
+
+
+def test_markdown(tmp_path: Path) -> None:
+    md = to_markdown(sample_report())
+    assert md.startswith("# Platform Ops: 2015-12-07 to 2015-12-13\n")
+    assert "To Do: 2 · In Progress: 0 · Done: 1" in md
+    assert "Done on time: 0 of 1" in md
+    assert "| Ann | 1 | 1 | 3 |" in md
+    assert "| [OPS-1](https://example.atlassian.net/browse/OPS-1) | Epic | _summary OPS-1_ |" in md
+    assert "| ↳ Ship it now |" in md
+    assert "## Minor issues (1)" in md
+    assert "parents outside the period" in md
+    assert write_markdown(sample_report(), tmp_path / "r.md").read_text(encoding="utf-8") == md
+
+
+def test_markdown_empty_sections() -> None:
+    md = to_markdown(build_report("T", WEEK, "", [], today=date(2015, 12, 16)))
+    assert md.count("None.") == 2
+    assert "Done on time" not in md
+    assert "parents outside" not in md

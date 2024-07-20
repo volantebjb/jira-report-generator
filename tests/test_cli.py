@@ -65,7 +65,7 @@ def test_run_against_fake_jira(fake_jira: FakeJira, settings: Settings, tmp_path
             "OPS",
             "--previous",
             "--format",
-            "xlsx",
+            "xlsx,md",
             "-o",
             str(tmp_path),
             "--assignee",
@@ -76,6 +76,7 @@ def test_run_against_fake_jira(fake_jira: FakeJira, settings: Settings, tmp_path
     paths = cli.run(args, settings, today=TODAY, client_factory=factory(fake_jira))
     assert [p.name for p in paths] == [
         "Platform-Operations_2015-W50.xlsx",
+        "Platform-Operations_2015-W50.md",
     ]
     jql = fake_jira.bodies[0]["jql"]
     assert '"2015-12-07"' in jql and 'assignee in ("sam@example.com")' in jql
@@ -117,9 +118,9 @@ def test_run_jql_without_title_and_no_points_field(
     settings: Settings, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     fake = FakeJira(queued=[httpx.Response(200, json=[])])
-    args = cli.parse_args(["--jql", "filter = 1", "--format", "xlsx", "-o", str(tmp_path)])
+    args = cli.parse_args(["--jql", "filter = 1", "--format", "md", "-o", str(tmp_path)])
     paths = cli.run(args, settings, today=TODAY, client_factory=factory(fake))
-    assert paths[0].name == "Jira_2015-W51.xlsx"
+    assert paths[0].name == "Jira_2015-W51.md"
     assert "no story points field" in caplog.text
 
 

@@ -17,13 +17,14 @@ from jira_report.excel import write_xlsx
 from jira_report.jira_api import JiraClient, JiraError
 from jira_report.periods import Period
 from jira_report.report import Report, build_report
-from jira_report.text import write_csv
+from jira_report.text import write_csv, write_markdown
 
 log = logging.getLogger("jira_report")
 
 FORMATS: dict[str, tuple[str, Callable[[Report, Path], Path]]] = {
     "xlsx": (".xlsx", write_xlsx),
     "csv": (".csv", write_csv),
+    "md": (".md", write_markdown),
 }
 
 
@@ -90,7 +91,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--format",
         type=_formats,
         default=["xlsx"],
-        help="comma-separated: xlsx, csv (default: xlsx)",
+        help="comma-separated: xlsx, csv, md (default: xlsx)",
     )
     p.add_argument("--output-dir", "-o", type=Path, help="folder for the files (default: reports)")
     p.add_argument("--print-jql", action="store_true", help="print the JQL and stop")
