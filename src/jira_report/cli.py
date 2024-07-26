@@ -6,11 +6,12 @@ import argparse
 import logging
 import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 
-from jira_report import __version__, jql, periods
+from jira_report import __version__, demo, jql, periods
 from jira_report.collect import collect
 from jira_report.config import ConfigError, Settings
 from jira_report.excel import write_xlsx
@@ -95,14 +96,15 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     p.add_argument("--output-dir", "-o", type=Path, help="folder for the files (default: reports)")
     p.add_argument("--print-jql", action="store_true", help="print the JQL and stop")
+    p.add_argument("--demo", action="store_true", help="build a report from made-up data, offline")
     p.add_argument("--verbose", "-v", action="store_true", help="show progress")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args(argv)
 
     if (args.start is None) != (args.end is None):
         p.error("--start and --end go together")
-    if not args.project and not args.jql:
-        p.error("give --project (or --jql)")
+    if not args.demo and not args.project and not args.jql:
+        p.error("give --project (or --jql, or --demo)")
     if args.project:
         try:
             jql.check_project_key(args.project)
@@ -132,6 +134,18 @@ def file_stem(title: str, period: Period) -> str:
     return f"{safe}_{period.label}"
 
 
+class _DemoSource:
+    def __init__(self, period: Period) -> None:
+        self._issues = demo.sample(period.start)
+        self._parents = demo.sample_parents()
+
+    def search(self, query: str, fields: list[str]) -> Iterator[dict[str, Any]]:
+        return iter(self._issues)
+
+    def search_keys(self, keys: list[str], fields: list[str]) -> list[dict[str, Any]]:
+        return [i for i in self._parents if i["key"] in keys]
+
+
 def run(
     args: argparse.Namespace,
     settings: Settings,
@@ -143,24 +157,29 @@ def run(
     period = pick_period(args, settings.week_start, today)
     out_dir = args.output_dir or Path(settings.output_dir)
 
-    query = args.jql or jql.build(
-        args.project,
-        period,
-        assignees=args.assignee,
-        reporters=args.reporter,
-        resolved_only=args.resolved_only,
-    )
-    if args.print_jql:
-        print(query)
-        return []
-    log.info("JQL: %s", query)
-    with client_factory(settings) as client:
-        points_field = settings.story_points_field or client.story_points_field()
-        if not points_field:
-            log.warning("no story points field found; set JIRA_STORY_POINTS_FIELD")
-        title = args.title or (client.project_name(args.project) if args.project else "Jira")
-        issues = collect(client, query, points_field)
-    base_url = settings.base_url
+    if args.demo:
+        issues = collect(_DemoSource(period), "", demo.STORY_POINTS_FIELD)
+        title = args.title or demo.DEMO_TITLE
+        base_url = "https://example.atlassian.net"
+    else:
+        query = args.jql or jql.build(
+            args.project,
+            period,
+            assignees=args.assignee,
+            reporters=args.reporter,
+            resolved_only=args.resolved_only,
+        )
+        if args.print_jql:
+            print(query)
+            return []
+        log.info("JQL: %s", query)
+        with client_factory(settings) as client:
+            points_field = settings.story_points_field or client.story_points_field()
+            if not points_field:
+                log.warning("no story points field found; set JIRA_STORY_POINTS_FIELD")
+            title = args.title or (client.project_name(args.project) if args.project else "Jira")
+            issues = collect(client, query, points_field)
+        base_url = settings.base_url
 
     report = build_report(
         title, period, base_url, issues, major_label=settings.major_label, today=today
@@ -184,7 +203,7 @@ def main(
         stream=sys.stderr,
     )
     try:
-        settings = Settings.from_env(need_auth=not args.print_jql)
+        settings = Settings.from_env(need_auth=not (args.demo or args.print_jql))
         paths = run(args, settings, client_factory=client_factory)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)

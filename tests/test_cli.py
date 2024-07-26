@@ -6,10 +6,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from openpyxl import load_workbook
+
 from jira_report import cli, periods
 from jira_report.config import ConfigError, Settings
 from jira_report.jira_api import JiraClient
-from openpyxl import load_workbook
 
 from .conftest import FakeJira
 
@@ -18,6 +19,22 @@ TODAY = date(2015, 12, 16)
 
 def factory(fake: FakeJira) -> Callable[[Settings], JiraClient]:
     return lambda s: JiraClient(s, transport=fake.transport, sleep=lambda _: None)
+
+
+def test_demo_writes_all_formats(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = cli.main(
+        ["--demo", "--date", "2015-12-10", "--format", "xlsx,csv,md", "-o", str(tmp_path)]
+    )
+    assert code == 0
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == [
+        "Demo-Project_2015-W50.csv",
+        "Demo-Project_2015-W50.md",
+        "Demo-Project_2015-W50.xlsx",
+    ]
+    assert str(tmp_path / "Demo-Project_2015-W50.xlsx") in capsys.readouterr().out
+    md = (tmp_path / "Demo-Project_2015-W50.md").read_text(encoding="utf-8")
+    assert "## Major issues (6)" in md and "_Cut logging cost by half_" in md
 
 
 def test_print_jql_needs_no_login(
