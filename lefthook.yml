@@ -4,20 +4,19 @@ pre-commit:
     secrets:
       # gitleaks is optional on a laptop
       run: if command -v gitleaks >/dev/null; then gitleaks protect --staged --redact --no-banner; else echo "gitleaks not installed, secret scan skipped"; fi
-    # Relative PATH entries: on Windows $PWD holds a drive colon, which splits PATH
     ruff:
       glob: "*.py"
-      run: PATH=".venv/bin:.venv/Scripts:$PATH" ruff check {staged_files}
+      run: uv run --locked ruff check {staged_files}
     ruff-format:
       glob: "*.py"
-      run: PATH=".venv/bin:.venv/Scripts:$PATH" ruff format --check {staged_files}
+      run: uv run --locked ruff format --check {staged_files}
     # mypy and pytest check the whole repo: a break can come from a file that was not staged
     mypy:
       glob: "*.py"
-      run: PATH=".venv/bin:.venv/Scripts:$PATH" mypy
+      run: uv run --locked mypy
     pytest:
       glob: "*.{py,json}"
-      run: PATH=".venv/bin:.venv/Scripts:$PATH" pytest -q --no-header -p no:cacheprovider
+      run: uv run --locked pytest -q --no-header -p no:cacheprovider
 
 pre-push:
   commands:
